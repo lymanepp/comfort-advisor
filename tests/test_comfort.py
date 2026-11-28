@@ -121,13 +121,13 @@ def make_calculator(
     """Create a calculator and feed it the given inputs."""
     calc = ComfortCalculator(unit_system, config or CONFIG_F)
     if forecast is not None:
-        calc.update_input(Input.FORECAST, forecast)
+        calc.set_input(Input.FORECAST, forecast)
     if outdoor is not None:
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, outdoor[0])
-        calc.update_input(Input.OUTDOOR_HUMIDITY, outdoor[1])
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, outdoor[0])
+        calc.set_input(Input.OUTDOOR_HUMIDITY, outdoor[1])
     if indoor is not None:
-        calc.update_input(Input.INDOOR_TEMPERATURE, indoor[0])
-        calc.update_input(Input.INDOOR_HUMIDITY, indoor[1])
+        calc.set_input(Input.INDOOR_TEMPERATURE, indoor[0])
+        calc.set_input(Input.INDOOR_HUMIDITY, indoor[1])
     return calc
 
 
@@ -225,10 +225,10 @@ class TestMakeComfortForecast:
         Otherwise a timer set for the expiry would fire again immediately.
         """
         calc = make_calculator(hourly(NICE, NICE, NICE))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.expires_at == hour(1)
         clock.now = hour(1)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.expires_at == hour(2)
 
     def test_entry_fields(self):
@@ -276,50 +276,50 @@ class TestUpdateInput:
     def test_unavailable_input_clears_outputs(self, key):
         """When any input becomes unavailable, all outputs are cleared."""
         calc = make_calculator(hourly(NICE))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.available
 
-        calc.update_input(key, None)
-        assert calc.refresh_state()
+        calc.set_input(key, None)
+        assert calc.recalculate()
         assert not calc.available
         assert all(calc.get_calculated(x) is None for x in Calculated)
         assert calc.extra_attributes == {}
 
         # nothing more to clear
-        assert not calc.refresh_state()
+        assert not calc.recalculate()
 
     def test_outputs_return_with_input(self):
         """Outputs are recalculated when the input comes back."""
         calc = make_calculator(hourly(NICE))
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, None)
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, NICE[0])
-        assert calc.refresh_state()
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, None)
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, NICE[0])
+        assert calc.recalculate()
         assert calc.available
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
 
     def test_empty_forecast_clears_outputs(self):
         """A forecast with no usable hours clears the outputs."""
         calc = make_calculator(hourly(NICE))
-        assert calc.refresh_state()
-        calc.update_input(Input.FORECAST, hourly(NICE, start=-3))
-        assert calc.refresh_state()
+        assert calc.recalculate()
+        calc.set_input(Input.FORECAST, hourly(NICE, start=-3))
+        assert calc.recalculate()
         assert not calc.available
 
     def test_unchanged_value_does_not_trigger_refresh(self):
         """Repeating the same value is not a change."""
         calc = make_calculator(hourly(NICE))
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, NICE[0])
-        assert not calc.refresh_state()
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, NICE[0])
+        assert not calc.recalculate()
 
     def test_changed_value_triggers_refresh(self):
         """A new value causes a recalculation."""
         calc = make_calculator(hourly(NICE))
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, HOT[0])
-        assert calc.refresh_state()
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, HOT[0])
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
 
 
@@ -332,18 +332,18 @@ class TestRefreshState:
         kwargs: dict[str, Any] = {"forecast": hourly(NICE)}
         kwargs[missing] = None
         calc = make_calculator(**kwargs)
-        assert not calc.refresh_state()
+        assert not calc.recalculate()
         assert all(calc.get_calculated(x) is None for x in Calculated)
 
     def test_requires_usable_forecast(self):
         """Nothing is calculated when no forecast entries are in range."""
         calc = make_calculator(hourly(NICE, start=-2))
-        assert not calc.refresh_state()
+        assert not calc.recalculate()
 
     def test_summary_values(self):
         """Averages and extremes come from the forecast; current values from sensors."""
         calc = make_calculator(hourly(NICE, HOT, COLD))
-        assert calc.refresh_state()
+        assert calc.recalculate()
 
         # Published values are rounded to 0.1.
         ssi = [calc_simmer_index(*s, "°F") for s in (NICE, HOT, COLD)]
@@ -362,7 +362,7 @@ class TestRefreshState:
     def test_comfortable_now_then_close_then_reopen(self):
         """Close at the first bad hour, reopen at the next good one."""
         calc = make_calculator(hourly(NICE, NICE, HOT, HOT, HOT, NICE, NICE), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(3)
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(6)
@@ -370,7 +370,7 @@ class TestRefreshState:
     def test_uncomfortable_now_then_open_then_close(self):
         """Open at the first good hour, close at the next bad one."""
         calc = make_calculator(hourly(COLD, NICE, NICE, HOT), outdoor=COLD)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(2)
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(4)
@@ -378,7 +378,7 @@ class TestRefreshState:
     def test_comfortable_all_day(self):
         """No change times when it stays comfortable."""
         calc = make_calculator(hourly(*[NICE] * 24), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) is None
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) is None
@@ -386,7 +386,7 @@ class TestRefreshState:
     def test_uncomfortable_all_day(self):
         """No change times when it stays uncomfortable."""
         calc = make_calculator(hourly(*[HOT] * 24), outdoor=HOT)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) is None
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) is None
@@ -394,7 +394,7 @@ class TestRefreshState:
     def test_opens_but_does_not_close_within_forecast(self):
         """Close time is unknown if comfort lasts past the forecast."""
         calc = make_calculator(hourly(HOT, HOT, NICE, NICE), outdoor=HOT)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(3)
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) is None
 
@@ -405,7 +405,7 @@ class TestRefreshState:
         """
         # Sensors say it's hot now even though the next forecast hour is nice.
         calc = make_calculator(hourly(NICE, NICE, HOT, start=4), outdoor=HOT)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(4)
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(6)
@@ -550,7 +550,7 @@ class TestIndoorAwareRefresh:
             outdoor=COOL_NIGHT,
             indoor=WARM_HOUSE,
         )
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert calc.extra_attributes[ATTR_REASON] is Advice.FREE_COOLING
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(4)
@@ -563,7 +563,7 @@ class TestIndoorAwareRefresh:
             outdoor=COOL_NIGHT,
             indoor=COOL_HOUSE,
         )
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.extra_attributes[ATTR_REASON] is Advice.UNCOMFORTABLE
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(3)
@@ -572,11 +572,11 @@ class TestIndoorAwareRefresh:
     def test_indoor_change_triggers_refresh(self):
         """A new indoor reading recalculates the advice."""
         calc = make_calculator(hourly(NICE), outdoor=COOL_NIGHT, indoor=COOL_HOUSE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
-        calc.update_input(Input.INDOOR_TEMPERATURE, WARM_HOUSE[0])
-        calc.update_input(Input.INDOOR_HUMIDITY, WARM_HOUSE[1])
-        assert calc.refresh_state()
+        calc.set_input(Input.INDOOR_TEMPERATURE, WARM_HOUSE[0])
+        calc.set_input(Input.INDOOR_HUMIDITY, WARM_HOUSE[1])
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
 
 
@@ -586,28 +586,28 @@ class TestTimePassing:
     def test_no_recalculation_before_next_forecast_hour(self, clock: Clock):
         """Nothing is recalculated until the first forecast hour arrives."""
         calc = make_calculator(hourly(NICE, NICE, HOT))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         clock.now = hour(1) - timedelta(seconds=1)
-        assert not calc.refresh_state()
+        assert not calc.recalculate()
 
     def test_recalculates_when_forecast_hour_arrives(self, clock: Clock):
         """Reaching the first forecast hour triggers a recalculation."""
         calc = make_calculator(hourly(NICE, NICE, HOT))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         clock.now = hour(1)
-        assert calc.refresh_state()
+        assert calc.recalculate()
 
     def test_change_times_never_in_the_past(self, clock: Clock):
         """Once the close time passes, the next change time is used."""
         calc = make_calculator(hourly(NICE, NICE, HOT, NICE, HOT), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(3)
 
         # The outdoor sensor still reads NICE after the forecast said HOT, so the
         # forecast is running warm and is corrected cooler: hour 4 (NICE) becomes
         # too cool, which is the next change.
         clock.now = hour(3) + timedelta(minutes=1)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(4)
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) > clock.now
@@ -615,9 +615,9 @@ class TestTimePassing:
     def test_stale_forecast_clears_outputs(self, clock: Clock):
         """When every forecast hour has passed, outputs become unavailable."""
         calc = make_calculator(hourly(NICE, NICE))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         clock.now = hour(3)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert not calc.available
 
 
@@ -738,12 +738,12 @@ class TestHysteresis:
         calc = make_calculator(hourly(SSI_84), outdoor=SSI_84)
 
         def read(sample: tuple[float, float]) -> bool:
-            calc.update_input(Input.OUTDOOR_TEMPERATURE, sample[0])
-            calc.update_input(Input.OUTDOOR_HUMIDITY, sample[1])
-            calc.refresh_state()
+            calc.set_input(Input.OUTDOOR_TEMPERATURE, sample[0])
+            calc.set_input(Input.OUTDOOR_HUMIDITY, sample[1])
+            calc.recalculate()
             return calc.get_calculated(Calculated.CAN_OPEN_WINDOWS)
 
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert read(SSI_85_5) is True  # within the margin: stays open
         assert read(SSI_86_5) is False  # beyond the margin: closes
@@ -753,14 +753,14 @@ class TestHysteresis:
     def test_forecast_close_time_follows_hysteresis(self):
         """Forecast hours carry the windows state, so the close time matches the live advice."""
         calc = make_calculator(hourly(SSI_84, SSI_85_5, SSI_85_5, SSI_86_5), outdoor=SSI_84)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(4)
 
     def test_forecast_carries_state_between_hours(self):
         """An hour that opens the windows keeps them open through the next, within the margin."""
         calc = make_calculator(hourly(SSI_84, SSI_85_5, SSI_86_5, start=4), outdoor=SSI_86_5)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(4)
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(6)
@@ -768,18 +768,18 @@ class TestHysteresis:
     def test_forecast_open_time_follows_hysteresis(self):
         """While closed, hours within the margin don't count as an opening."""
         calc = make_calculator(hourly(SSI_85_5, SSI_85_5, SSI_84), outdoor=SSI_86_5)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(3)
 
     def test_starts_closed_after_outputs_were_cleared(self):
         """After an input outage, the strict limits apply again."""
         calc = make_calculator(hourly(SSI_85_5), outdoor=SSI_84)
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, None)
-        assert calc.refresh_state()
-        calc.update_input(Input.OUTDOOR_TEMPERATURE, SSI_85_5[0])
-        assert calc.refresh_state()
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, None)
+        assert calc.recalculate()
+        calc.set_input(Input.OUTDOOR_TEMPERATURE, SSI_85_5[0])
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
 
 
@@ -886,7 +886,7 @@ class TestForecastCorrection:
     def test_offsets_published(self):
         """The offsets are published, rounded to 0.1."""
         calc = make_calculator(hourly((70.0, 50.0)), outdoor=(72.04, 50.0))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.FORECAST_TEMPERATURE_OFFSET) == 2.0
         assert calc.get_calculated(Calculated.FORECAST_DEW_POINT_OFFSET) == round(
             calc_dew_point(72.04, 50.0, "°F") - calc_dew_point(70.0, 50.0, "°F"), 1
@@ -895,7 +895,7 @@ class TestForecastCorrection:
     def test_no_offsets_when_sensor_matches_forecast(self):
         """A sensor agreeing with the forecast leaves it unchanged."""
         calc = make_calculator(hourly(NICE, HOT), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.FORECAST_TEMPERATURE_OFFSET) == 0.0
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(2)
 
@@ -904,13 +904,13 @@ class TestForecastCorrection:
         # Forecast: hot now, cooling to comfortable at hours 1 and 2.
         forecast = hourly(HOT, NICE, NICE, NICE, start=0)
         calc = make_calculator(forecast, outdoor=HOT)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(1)
 
         # The sensor reads 12°F warmer than forecast (limited to 10°F): hour 1 is
         # corrected +6.7°F (simmer index 85.7, too warm), hour 2 +3.3°F (81.1).
         calc = make_calculator(forecast, outdoor=(HOT[0] + 12, HOT[1]))
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) == hour(2)
 
 
@@ -924,20 +924,20 @@ class TestOpenTimeRemaining:
     def test_hours_until_close(self):
         """While windows can be open, it's the time until the close time."""
         calc = make_calculator(hourly(NICE, NICE, HOT), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(3)
         assert self.remaining(calc) == 3.0
 
     def test_zero_while_closed(self):
         """While windows can't be open, nothing remains."""
         calc = make_calculator(hourly(HOT, NICE, NICE, HOT), outdoor=HOT)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert self.remaining(calc) == 0.0
 
     def test_unknown_beyond_the_forecast(self):
         """Without a close time, windows can stay open longer than the forecast covers."""
         calc = make_calculator(hourly(*[NICE] * 24), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert self.remaining(calc) is None
 
     @pytest.mark.parametrize(
@@ -948,17 +948,17 @@ class TestOpenTimeRemaining:
         """Rounded to the nearest half hour, halves up."""
         calc = make_calculator(hourly(*[NICE] * 4, HOT, start=0), outdoor=NICE)
         clock.now = hour(4) - timedelta(minutes=minutes_before_close)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CLOSE_WINDOWS_AT) == hour(4)
         assert self.remaining(calc) == expected
 
     def test_counts_down_when_recalculated(self, clock: Clock):
         """Each recalculation updates it; the forecast-hour timer ensures one hourly."""
         calc = make_calculator(hourly(NICE, NICE, HOT), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert self.remaining(calc) == 3.0
         clock.now = hour(1)  # the next forecast hour arrives
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert self.remaining(calc) == 2.0
 
 
@@ -1017,26 +1017,26 @@ class TestPollen:
     def test_pollen_change_recalculates(self):
         """A new pollen level triggers a recalculation and applies to the forecast."""
         calc = make_calculator(hourly(NICE, NICE, HOT), outdoor=NICE)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
 
         calc.update_pollen(4)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is False
         assert calc.extra_attributes[ATTR_REASON] is Advice.HIGH_POLLEN
         assert calc.get_calculated(Calculated.OPEN_WINDOWS_AT) is None
 
         calc.update_pollen(None)  # no pollen data
-        assert calc.refresh_state()
+        assert calc.recalculate()
         assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
 
     def test_same_level_is_not_a_change(self):
         """Repeating the pollen level doesn't recalculate."""
         calc = make_calculator(hourly(NICE))
         calc.update_pollen(1)
-        assert calc.refresh_state()
+        assert calc.recalculate()
         calc.update_pollen(1)
-        assert not calc.refresh_state()
+        assert not calc.recalculate()
 
 
 @pytest.mark.parametrize(

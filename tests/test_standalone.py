@@ -22,12 +22,12 @@ def test_injected_clock():
     }, clock=lambda: now)
     for key, value in [(Input.INDOOR_TEMPERATURE, 77), (Input.INDOOR_HUMIDITY, 50),
                        (Input.OUTDOOR_TEMPERATURE, 72), (Input.OUTDOOR_HUMIDITY, 40)]:
-        calc.update_input(key, value)
-    calc.update_input(Input.FORECAST, [{'datetime': (now + timedelta(hours=i)).isoformat(), 'temperature': 72, 'humidity': 40} for i in (1, 2)])
-    assert calc.refresh_state()
+        calc.set_input(key, value)
+    calc.set_input(Input.FORECAST, [{'datetime': (now + timedelta(hours=i)).isoformat(), 'temperature': 72, 'humidity': 40} for i in (1, 2)])
+    assert calc.recalculate()
     assert calc.get_calculated(Calculated.CAN_OPEN_WINDOWS) is True
     assert calc.expires_at == now + timedelta(hours=1)
-    assert not calc.refresh_state()
+    assert not calc.recalculate()
     now += timedelta(hours=1)
-    assert calc.refresh_state()
+    assert calc.recalculate()
     assert calc.expires_at == now + timedelta(hours=1)

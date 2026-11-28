@@ -282,9 +282,9 @@ class ComfortCalculator:
             self._pollen = level
             self._have_changes = True
 
-    def update_input(self, key: str, value: Any) -> None:
+    def set_input(self, key: str, value: Any) -> None:
         """Update an input value; None means the input is unavailable."""
-        _LOGGER.debug("update_input called with %s=%s", key, str(value))
+        _LOGGER.debug("set_input called with %s=%s", key, str(value))
         if self._input[key] != value:
             self._input[key] = value
             self._have_changes = True
@@ -293,7 +293,7 @@ class ComfortCalculator:
         """Retrieve a calculated state."""
         return self._calculated.get(name, default)
 
-    def refresh_state(self) -> bool:
+    def recalculate(self) -> bool:
         """Refresh the calculated state; return True if it changed.
 
         Recalculates when an input changed or when the next forecast hour
